@@ -2903,6 +2903,8 @@ EOF
             };
 
             it 'should return array reference of hashes for any apps that are enabled and belong to one of the domains passed in' => sub {
+                no warnings 'redefine', 'once';
+                local *scripts::ea_nginx::_detect_passenger_app_type = sub { return 'python' };
                 my $mock_cpanel_json = Test::MockModule->new('Cpanel::JSON')->redefine(
                     LoadFile => sub {
                         return {
@@ -2935,9 +2937,113 @@ EOF
                             python          => '/usr/bin/python',
                             domain          => 'bar.tld',
                             ruby            => '/opt/cpanel/ea-ruby27/root/usr/libexec/passenger-ruby27',
+                            app_type        => 'python',
                         },
                     ],
                 ) or diag explain $res;
+            };
+
+            # Every served application must name its type (passenger_app_type),
+            # so that Passenger never autodetects it: autodetection reads the
+            # tenant-controlled Passengerfile.json.
+            describe "application type" => sub {
+                my @detect_calls;
+                my %detected;
+
+                around {
+                    no warnings 'redefine', 'once';
+                    @detect_calls = ();
+                    %detected     = ( '/home/foo/node' => 'nodejs', '/home/foo/stored' => 'nodejs' );
+                    local *scripts::ea_nginx::_detect_passenger_app_type = sub { push @detect_calls, [@_]; return $detected{ $_[1] } };
+                    yield;
+                };
+
+                it 'should detect the type of every application as the user and skip an application whose type cannot be detected' => sub {
+                    my $mock_cpanel_json = Test::MockModule->new('Cpanel::JSON')->redefine(
+                        LoadFile => sub {
+                            return {
+                                node    => { name => 'node',    enabled => 1, domain => 'bar.tld', path => '/home/foo/node' },
+                                stored  => { name => 'stored',  enabled => 1, domain => 'bar.tld', path => '/home/foo/stored', app_type => 'ruby' },
+                                unknown => { name => 'unknown', enabled => 1, domain => 'bar.tld', path => '/home/foo/unknown' },
+                            };
+                        }
+                    );
+
+                    my @warnings;
+                    local $SIG{__WARN__} = sub { push @warnings, @_ };
+
+                    my $res = scripts::ea_nginx::_get_passenger_apps( 'foo', ['bar.tld'] );
+                    is_deeply( { map { $_->{name} => $_->{app_type} } @{$res} }, { node => 'nodejs', stored => 'nodejs' } ) or diag explain $res;
+                    is_deeply( [ sort map { "$_->[0]:$_->[1]" } @detect_calls ], [ 'foo:/home/foo/node', 'foo:/home/foo/stored', 'foo:/home/foo/unknown' ] );
+                    is( scalar(@warnings), 1 );
+                    like( $warnings[0], qr/unknown.*Passenger application of .*foo.*could not determine the application type/ );
+                };
+
+                # nginx turns "\n" and "\r" inside a quoted value back into
+                # real line breaks, so a control character in the path would
+                # reach the headers sent to the Passenger core.
+                it 'should skip an application whose path or interpreter contains control characters' => sub {
+                    %detected = map { $_ => 'nodejs' } ( "/home/foo/x\n!~PASSENGER_APP_LOG_FILE: /etc/x", "/home/foo/x\r", '/home/foo/r', '/home/foo/my app (1)' );
+                    my $mock_cpanel_json = Test::MockModule->new('Cpanel::JSON')->redefine(
+                        LoadFile => sub {
+                            return {
+                                lf    => { name => 'lf',    enabled => 1, domain => 'bar.tld', path => "/home/foo/x\n!~PASSENGER_APP_LOG_FILE: /etc/x" },
+                                cr    => { name => 'cr',    enabled => 1, domain => 'bar.tld', path => "/home/foo/x\r" },
+                                ruby  => { name => 'ruby',  enabled => 1, domain => 'bar.tld', path => '/home/foo/r', ruby => "/usr/bin/ruby\nfoo" },
+                                plain => { name => 'plain', enabled => 1, domain => 'bar.tld', path => '/home/foo/my app (1)' },
+                            };
+                        }
+                    );
+
+                    my @warnings;
+                    local $SIG{__WARN__} = sub { push @warnings, @_ };
+
+                    my $res = scripts::ea_nginx::_get_passenger_apps( 'foo', ['bar.tld'] );
+                    is_deeply( [ map { $_->{name} } @{$res} ], ['plain'] ) or diag explain $res;
+                    is( scalar(@warnings), 3 );
+                };
+            };
+        };
+
+        describe "_detect_passenger_app_type" => sub {
+            my $dir;
+            around {
+                $dir = File::Temp->newdir();
+                for my $app ( [ node => 'app.js' ], [ python => 'passenger_wsgi.py' ], [ ruby => 'config.ru' ], [ both => 'config.ru', 'app.js' ], ['none'], [ pfile => 'Passengerfile.json' ] ) {
+                    my ( $name, @files ) = @{$app};
+                    mkdir "$dir/$name" or die "mkdir: $!";
+                    for my $file (@files) { path("$dir/$name/$file")->spew("1\n") }
+                }
+                yield;
+            };
+
+            it 'should use the detection cPanel provides when it exists' => sub {
+                no warnings 'redefine', 'once';
+                my @calls;
+                local *Cpanel::Config::userdata::PassengerApps::detect_app_type = sub { push @calls, [@_]; return 'nodejs' };
+                is( scripts::ea_nginx::_detect_passenger_app_type( 'foo', "$dir/none" ), 'nodejs' );
+                is_deeply( \@calls, [ [ "$dir/none", 'foo' ] ] );
+            };
+
+            it 'should otherwise detect from the startup files, as the user, in a fixed order' => sub {
+                no warnings 'redefine', 'once';
+                my $saved = Cpanel::Config::userdata::PassengerApps->can('detect_app_type');
+                delete $Cpanel::Config::userdata::PassengerApps::{detect_app_type};
+
+                require Cpanel::AccessIds::ReducedPrivileges;
+                my @as_user;
+                local *Cpanel::AccessIds::ReducedPrivileges::call_as_user = sub { my ( $code, $user ) = @_; push @as_user, $user; return $code->() };
+
+                is( scripts::ea_nginx::_detect_passenger_app_type( 'foo', "$dir/node" ),   'nodejs' );
+                is( scripts::ea_nginx::_detect_passenger_app_type( 'foo', "$dir/python" ), 'python' );
+                is( scripts::ea_nginx::_detect_passenger_app_type( 'foo', "$dir/ruby" ),   'ruby' );
+                is( scripts::ea_nginx::_detect_passenger_app_type( 'foo', "$dir/both" ),   'ruby' );
+                is( scripts::ea_nginx::_detect_passenger_app_type( 'foo', "$dir/none" ),   undef );
+                is( scripts::ea_nginx::_detect_passenger_app_type( 'foo', "$dir/pfile" ),  undef );
+                is( scripts::ea_nginx::_detect_passenger_app_type( 'foo', '' ),            undef );
+                is_deeply( [ keys %{ { map { $_ => 1 } @as_user } } ], ['foo'] );
+
+                *Cpanel::Config::userdata::PassengerApps::detect_app_type = $saved if $saved;
             };
         };
 
