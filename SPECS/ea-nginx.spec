@@ -109,7 +109,7 @@ Summary: High performance web server (caching reverse-proxy by default)
 Name: ea-nginx
 Version: %{main_version}
 # Doing release_prefix this way for Release allows for OBS-proof versioning, See EA-4544 for more details
-%define release_prefix 1
+%define release_prefix 2
 Release: %{release_prefix}%{?dist}.cpanel
 Vendor: cPanel, L.L.C
 URL: http://nginx.org/
@@ -735,6 +735,9 @@ if [ $1 -ge 1 ]; then
 fi
 
 %changelog
+* Tue Dec 01 2026 Rikus Goodell <rikus.goodell@webpros.com> - 1.31.10-2
+- CPANEL-58911: Security hardening.
+
 * Tue Nov 24 2026 EA4 Update Bot <cory.mcintire@webpros.com> - 1.31.10-1
 - EA-13676: Update ea-nginx from v1.31.9 to v1.31.10
 

@@ -2232,12 +2232,47 @@ sub _get_passenger_apps {
     for my $app_name ( sort keys %{$apps_hr} ) {
         my $app = $apps_hr->{$app_name};
         if ( $app->{enabled} && exists $domains{ $app->{domain} } ) {
+            my $app_type = _detect_passenger_app_type( $user, $app->{path} );
+            if ( !defined $app_type ) {
+                warn "The system will not serve the “$app_name” Passenger application of “$user” because it could not determine the application type.\n";
+                next;
+            }
+            $app->{app_type} = $app_type;
             _get_application_paths($app);
+            if ( my @unsafe = grep { defined $app->{$_} && !ref $app->{$_} && $app->{$_} =~ m/[[:cntrl:]]/ } qw(name path base_uri deployment_mode ruby python nodejs) ) {
+                warn "The system will not serve the “$app_name” Passenger application of “$user” because its “@unsafe” value contains control characters.\n";
+                next;
+            }
             push @apps, $app;
         }
     }
 
     return \@apps;
+}
+
+sub _detect_passenger_app_type {
+    my ( $user, $path ) = @_;
+
+    return if !defined $path || !length $path;
+
+    if ( my $detect_cr = Cpanel::Config::userdata::PassengerApps->can('detect_app_type') ) {
+        return scalar eval { $detect_cr->( $path, $user ) };
+    }
+
+    my @startup_files = ( [ ruby => 'config.ru' ], [ python => 'passenger_wsgi.py' ], [ nodejs => 'app.js' ] );
+
+    require Cpanel::AccessIds::ReducedPrivileges;
+    return scalar eval {
+        Cpanel::AccessIds::ReducedPrivileges::call_as_user(
+            sub {
+                foreach my $startup_file (@startup_files) {
+                    return $startup_file->[0] if -f "$path/$startup_file->[1]";
+                }
+                return;
+            },
+            $user,
+        );
+    };
 }
 
 =head2 _get_userdata_for()

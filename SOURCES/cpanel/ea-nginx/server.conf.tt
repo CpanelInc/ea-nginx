@@ -228,6 +228,7 @@ server {
         passenger_enabled on;
         passenger_base_uri [% app.base_uri %];
         passenger_app_root "[% app.path.dquote %]";
+        passenger_app_type [% app.app_type %];
         passenger_app_group_name "[% user _ ' - ' _ app.name.dquote %]";
         [%- IF app.ruby %]
         passenger_ruby [% app.ruby %];
