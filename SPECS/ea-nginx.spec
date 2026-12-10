@@ -83,7 +83,7 @@ BuildRequires: systemd
 
 # end of distribution specific definitions
 
-%define main_version 1.31.10
+%define main_version 1.31.11
 
 %define bdir %{_builddir}/%{upstream_name}-%{main_version}
 
@@ -109,7 +109,7 @@ Summary: High performance web server (caching reverse-proxy by default)
 Name: ea-nginx
 Version: %{main_version}
 # Doing release_prefix this way for Release allows for OBS-proof versioning, See EA-4544 for more details
-%define release_prefix 2
+%define release_prefix 1
 Release: %{release_prefix}%{?dist}.cpanel
 Vendor: cPanel, L.L.C
 URL: http://nginx.org/
@@ -735,6 +735,9 @@ if [ $1 -ge 1 ]; then
 fi
 
 %changelog
+* Thu Dec 10 2026 EA4 Update Bot <cory.mcintire@webpros.com> - 1.31.11-1
+- EA-13699: Update ea-nginx from v1.31.10 to v1.31.11 (CVE-2026-137663, CVE-2026-141128, CVE-2026-141132, CVE-2026-141133, CVE-2026-141135, CVE-2026-141138)
+
 * Tue Dec 01 2026 Rikus Goodell <rikus.goodell@webpros.com> - 1.31.10-2
 - CPANEL-58911: Security hardening.
 
