@@ -736,7 +736,7 @@ fi
 
 %changelog
 * Thu Dec 10 2026 EA4 Update Bot <cory.mcintire@webpros.com> - 1.31.11-1
-- EA-13699: Update ea-nginx from v1.31.10 to v1.31.11
+- EA-13699: Update ea-nginx from v1.31.10 to v1.31.11 (CVE-2026-137663, CVE-2026-141128, CVE-2026-141132, CVE-2026-141133, CVE-2026-141135, CVE-2026-141138)
 
 * Tue Dec 01 2026 Rikus Goodell <rikus.goodell@webpros.com> - 1.31.10-2
 - CPANEL-58911: Security hardening.
