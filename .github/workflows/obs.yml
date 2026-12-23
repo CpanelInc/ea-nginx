@@ -1,3 +1,5 @@
+name: Build on internal OBS
+
 on:
   push:
     branches:
@@ -7,6 +9,7 @@ on:
     branches:
       - main
       - production
+  workflow_dispatch: # manual kick off of a real OBS build of a branch (see ea-tools’ docs/github.md)
 jobs:
   build:
     uses: webpros-cpanel/ea-tools/.github/workflows/reusable-obs-build.yml@main
